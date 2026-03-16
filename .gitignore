@@ -1,0 +1,50 @@
+# ByLian AI – .gitignore
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+client/dist/
+client/build/
+
+# Environment variables – JANGAN PERNAH COMMIT!
+.env
+.env.local
+.env.*.local
+server/.env
+client/.env
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Runtime
+*.pid
+*.seed
+*.pid.lock
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Docker
+docker/data/
+
+# Upload temp files
+uploads/
+tmp/
+
+# Coverage
+coverage/
+
+# Cache
+.eslintcache
+.parcelcache

@@ -1,0 +1,175 @@
+version: '3.9'
+
+# ============================================================
+# ByLian AI – Docker Compose Production-Ready Configuration
+# Semua service dengan healthcheck, volume, network, dan restart policy
+# ============================================================
+
+networks:
+  bylianai-network:
+    driver: bridge
+
+volumes:
+  mongo-data:
+    driver: local
+  redis-data:
+    driver: local
+  server-logs:
+    driver: local
+
+services:
+  # ── MongoDB ────────────────────────────────────────────────
+  mongo:
+    image: mongo:7.0
+    container_name: bylianai-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-rootpassword123}
+      MONGO_INITDB_DATABASE: ${MONGO_DB:-bylianai}
+    volumes:
+      - mongo-data:/data/db
+      - ./docker/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    networks:
+      - bylianai-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    ports:
+      - "27017:27017"
+
+  # ── Redis ──────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: bylianai-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-}
+    volumes:
+      - redis-data:/data
+    networks:
+      - bylianai-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "6379:6379"
+
+  # ── Backend Server ─────────────────────────────────────────
+  server:
+    build:
+      context: ./server
+      dockerfile: ../docker/Dockerfile.server
+      target: production
+    container_name: bylianai-server
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      MONGO_URI: mongodb://${MONGO_USER:-bylianai}:${MONGO_PASSWORD:-bylianai123}@mongo:27017/${MONGO_DB:-bylianai}?authSource=admin
+      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379
+      REDIS_KEY_PREFIX: "bylianai:"
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_ACCESS_EXPIRES: ${JWT_ACCESS_EXPIRES:-15m}
+      JWT_REFRESH_EXPIRES: ${JWT_REFRESH_EXPIRES:-7d}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_DEFAULT_MODEL: ${OPENAI_DEFAULT_MODEL:-gpt-4o-mini}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      STRIPE_PRO_PRICE_ID: ${STRIPE_PRO_PRICE_ID}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-ByLian AI}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-noreply@bylian.ai}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-10}
+      FREE_PLAN_MONTHLY_CREDIT: ${FREE_PLAN_MONTHLY_CREDIT:-100}
+      PRO_DAILY_TOKEN_LIMIT: ${PRO_DAILY_TOKEN_LIMIT:-100000}
+      TOKENS_PER_CREDIT: ${TOKENS_PER_CREDIT:-1000}
+      REFUND_WINDOW_DAYS: ${REFUND_WINDOW_DAYS:-7}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    volumes:
+      - server-logs:/app/logs
+    networks:
+      - bylianai-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    ports:
+      - "5000:5000"
+
+  # ── Frontend Client ────────────────────────────────────────
+  client:
+    build:
+      context: ./client
+      dockerfile: ../docker/Dockerfile.client
+      target: production
+      args:
+        VITE_API_URL: ${API_BASE_URL:-http://localhost:5000}
+        VITE_STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY}
+    container_name: bylianai-client
+    restart: unless-stopped
+    depends_on:
+      - server
+    networks:
+      - bylianai-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    ports:
+      - "3000:80"
+
+  # ── Mongo Express (Development UI) ────────────────────────
+  mongo-express:
+    image: mongo-express:1.0.2
+    container_name: bylianai-mongo-express
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_ROOT_USER:-root}
+      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_ROOT_PASSWORD:-rootpassword123}
+      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD:-rootpassword123}@mongo:27017/
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+      ME_CONFIG_BASICAUTH_PASSWORD: admin123
+    networks:
+      - bylianai-network
+    ports:
+      - "8081:8081"
+    profiles:
+      - dev
+
+  # ── Redis Commander (Development UI) ──────────────────────
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: bylianai-redis-commander
+    restart: unless-stopped
+    depends_on:
+      - redis
+    environment:
+      REDIS_HOSTS: "local:redis:6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    networks:
+      - bylianai-network
+    ports:
+      - "8082:8081"
+    profiles:
+      - dev

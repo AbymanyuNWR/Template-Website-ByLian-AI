@@ -1,0 +1,21 @@
+{
+  "name": "bylian-ai",
+  "version": "1.0.0",
+  "description": "ByLian AI – Platform AI Super Lengkap & Terjangkau untuk Indonesia",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "cd server && npm run dev",
+    "dev:client": "cd client && npm run dev",
+    "build": "cd client && npm run build",
+    "start": "cd server && npm start",
+    "seed": "cd server && npm run seed",
+    "test": "cd server && npm test",
+    "docker:dev": "docker-compose -f docker-compose.yml up -d",
+    "docker:down": "docker-compose down",
+    "docker:logs": "docker-compose logs -f"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
